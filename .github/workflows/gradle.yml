@@ -1,0 +1,61 @@
+
+name: Build HIVES Android APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Extract HIVES source ZIP
+        id: project
+        shell: bash
+        run: |
+          ZIP_FILE="$(find . -maxdepth 1 -type f -iname 'HIVES-Android-*-Source.zip' -print -quit)"
+
+          if [ -z "$ZIP_FILE" ]; then
+            echo "::error::Upload the HIVES source ZIP to the repository root first."
+            exit 1
+          fi
+
+          mkdir -p "$RUNNER_TEMP/hives-src"
+          unzip -q "$ZIP_FILE" -d "$RUNNER_TEMP/hives-src"
+
+          PROJECT_DIR="$(find "$RUNNER_TEMP/hives-src" -type f \( -name settings.gradle.kts -o -name settings.gradle \) -printf '%h\n' | head -n 1)"
+
+          if [ -z "$PROJECT_DIR" ]; then
+            echo "::error::Gradle settings file not found inside ZIP."
+            exit 1
+          fi
+
+          echo "dir=$PROJECT_DIR" >> "$GITHUB_OUTPUT"
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Build HIVES APK
+        uses: gradle/gradle-build-action@v3
+        with:
+          gradle-version: '8.7'
+          arguments: assembleDebug
+          build-root-directory: ${{ steps.project.outputs.dir }}
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: HIVES-Android-debug
+          path: ${{ runner.temp }}/hives-src/**/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
